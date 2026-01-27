@@ -64,18 +64,18 @@ import {
   Customer,
   CustomerForInvoiceOverviewFragmentDoc,
   ErrorCodesEnum,
+  FeeDetailsForInvoiceOverviewFragmentDoc,
+  FeeForInvoiceDetailsTableFooterFragmentDoc,
   HubspotIntegration,
   HubspotIntegrationInfosForInvoiceOverviewFragmentDoc,
   Invoice,
   InvoiceDetailsForInvoiceOverviewFragmentDoc,
-  InvoiceForCreditNotesTableFragmentDoc,
   InvoiceForDetailsTableFragmentDoc,
-  InvoiceForFinalizeInvoiceFragment,
   InvoiceForFinalizeInvoiceFragmentDoc,
+  InvoiceForFormatInvoiceItemMapFragmentDoc,
   InvoiceForInvoiceInfosFragmentDoc,
   InvoiceForUpdateInvoicePaymentStatusFragmentDoc,
   InvoiceStatusTypeEnum,
-  InvoiceSubscriptionForInvoiceDetailsTableFragmentDoc,
   InvoiceTaxStatusTypeEnum,
   LagoApiError,
   NetsuiteIntegration,
@@ -86,7 +86,6 @@ import {
   useGetInvoiceCustomerQuery,
   useGetInvoiceDetailsQuery,
   useGetInvoiceFeesQuery,
-  useGetInvoiceSubscriptionsQuery,
   useIntegrationsListForCustomerInvoiceDetailsQuery,
   useRefreshInvoiceMutation,
   useRetryInvoiceMutation,
@@ -119,6 +118,7 @@ gql`
     currency
     refundableAmountCents
     creditableAmountCents
+    offsettableAmountCents
     voidable
     paymentDisputeLostAt
     integrationSyncable
@@ -138,7 +138,6 @@ gql`
     }
 
     ...InvoiceDetailsForInvoiceOverview
-    ...InvoiceForCreditNotesTable
     ...InvoiceForDetailsTable
     ...InvoiceForInvoiceInfos
     ...InvoiceForFinalizeInvoice
@@ -182,17 +181,13 @@ gql`
   query getInvoiceFees($id: ID!) {
     invoice(id: $id) {
       id
-      fees {
-        ...FeeForInvoiceDetailsTable
-      }
-    }
-  }
+      ...InvoiceForInvoiceDetailsTable
+      ...InvoiceForFormatInvoiceItemMap
 
-  query getInvoiceSubscriptions($id: ID!) {
-    invoice(id: $id) {
-      id
-      invoiceSubscriptions {
-        ...InvoiceSubscriptionForInvoiceDetailsTable
+      fees {
+        ...FeeDetailsForInvoiceOverview
+        ...FeeForInvoiceDetailsTable
+        ...FeeForInvoiceDetailsTableFooter
       }
     }
   }
@@ -255,9 +250,6 @@ gql`
       fees {
         ...FeeForInvoiceDetailsTable
       }
-      invoiceSubscriptions {
-        ...InvoiceSubscriptionForInvoiceDetailsTable
-      }
     }
   }
 
@@ -291,7 +283,6 @@ gql`
     }
   }
 
-  ${InvoiceForCreditNotesTableFragmentDoc}
   ${InvoiceForDetailsTableFragmentDoc}
   ${InvoiceForInvoiceInfosFragmentDoc}
   ${InvoiceDetailsForInvoiceOverviewFragmentDoc}
@@ -303,7 +294,9 @@ gql`
   ${SalesforceIntegrationInfosForInvoiceOverviewFragmentDoc}
   ${AvalaraIntegrationInfosForInvoiceOverviewFragmentDoc}
   ${CustomerForInvoiceOverviewFragmentDoc}
-  ${InvoiceSubscriptionForInvoiceDetailsTableFragmentDoc}
+  ${InvoiceForFormatInvoiceItemMapFragmentDoc}
+  ${FeeDetailsForInvoiceOverviewFragmentDoc}
+  ${FeeForInvoiceDetailsTableFooterFragmentDoc}
 `
 
 const getErrorMessageFromErrorDetails = (
@@ -382,18 +375,8 @@ const CustomerInvoiceDetails = () => {
     variables: { id: invoiceId as string },
     skip: !invoiceId,
   })
-  const {
-    data: invoiceSubscriptionData,
-    loading: invoiceSubscriptionLoading,
-    error: invoiceSubscriptionError,
-  } = useGetInvoiceSubscriptionsQuery({
-    variables: { id: invoiceId as string },
-    skip: !invoiceId,
-    notifyOnNetworkStatusChange: true,
-  })
   const invoice = data?.invoice
   const invoiceFees = feesData?.invoice?.fees
-  const invoiceSubscriptions = invoiceSubscriptionData?.invoice?.invoiceSubscriptions
 
   const { data: customerData, loading: customerLoading } = useGetInvoiceCustomerQuery({
     variables: { id: invoice?.customer?.id as string },
@@ -580,12 +563,12 @@ const CustomerInvoiceDetails = () => {
     number,
     paymentStatus,
     totalAmountCents,
-    totalPaidAmountCents,
     currency,
     status,
     taxStatus,
     creditableAmountCents,
     refundableAmountCents,
+    offsettableAmountCents,
     errorDetails,
     taxProviderVoidable,
     associatedActiveWalletPresent,
@@ -595,14 +578,10 @@ const CustomerInvoiceDetails = () => {
     regeneratedInvoiceId,
   } = (invoice as AllInvoiceDetailsForCustomerInvoiceDetailsFragment) || {}
 
-  const isPartiallyPaid =
-    Number(totalPaidAmountCents) > 0 && Number(totalAmountCents) - Number(totalPaidAmountCents) > 0
-
   const canRecordPayment = !!invoice && actions.canRecordPayment(invoice)
 
-  const isLoading = loading || customerLoading || feesLoading || invoiceSubscriptionLoading
-  const hasError =
-    (!!error || !!feesError || !!invoiceSubscriptionError || !data?.invoice) && !isLoading
+  const isLoading = loading || customerLoading || feesLoading
+  const hasError = (!!error || !!feesError || !data?.invoice) && !isLoading
   const hasTaxProviderError = errorDetails?.find(
     ({ errorCode }) => errorCode === ErrorCodesEnum.TaxError,
   )
@@ -611,9 +590,9 @@ const CustomerInvoiceDetails = () => {
   const { disabledIssueCreditNoteButton, disabledIssueCreditNoteButtonLabel } =
     createCreditNoteForInvoiceButtonProps({
       invoiceType,
-      paymentStatus,
       creditableAmountCents,
       refundableAmountCents,
+      offsettableAmountCents,
       associatedActiveWalletPresent,
     })
 
@@ -658,11 +637,10 @@ const CustomerInvoiceDetails = () => {
             downloadInvoiceXml={downloadInvoiceXml}
             hasError={hasError}
             hasTaxProviderError={!!hasTaxProviderError}
-            invoice={data?.invoice as Invoice}
+            invoice={data?.invoice}
             loading={isLoading}
             customer={customer}
             fees={invoiceFees}
-            invoiceSubscriptions={invoiceSubscriptions}
             loadingInvoiceDownload={loadingInvoiceDownload}
             loadingInvoiceXmlDownload={loadingInvoiceXmlDownload}
             loadingRefreshInvoice={loadingRefreshInvoice}
@@ -771,7 +749,6 @@ const CustomerInvoiceDetails = () => {
     isLoading,
     customer,
     invoiceFees,
-    invoiceSubscriptions,
     loadingInvoiceDownload,
     loadingRefreshInvoice,
     loadingRetryInvoice,
@@ -848,9 +825,7 @@ const CustomerInvoiceDetails = () => {
                         variant="quaternary"
                         align="left"
                         onClick={async () => {
-                          finalizeInvoiceRef.current?.openDialog(
-                            data?.invoice as InvoiceForFinalizeInvoiceFragment,
-                          )
+                          finalizeInvoiceRef.current?.openDialog(data?.invoice)
                           closePopper()
                         }}
                       >
@@ -935,7 +910,6 @@ const CustomerInvoiceDetails = () => {
                             },
                           }}
                           title={
-                            !isPartiallyPaid &&
                             disabledIssueCreditNoteButtonLabel &&
                             translate(disabledIssueCreditNoteButtonLabel)
                           }
@@ -955,7 +929,7 @@ const CustomerInvoiceDetails = () => {
                               )
                             }}
                           >
-                            {translate('text_6386589e4e82fa85eadcaa7a')}
+                            {translate('text_636bdef6565341dcb9cfb127')}
                           </Button>
                         </Tooltip>
                       ) : (
@@ -964,7 +938,7 @@ const CustomerInvoiceDetails = () => {
                           onClick={() => premiumWarningDialogRef.current?.openDialog()}
                           endIcon="sparkles"
                         >
-                          {translate('text_6386589e4e82fa85eadcaa7a')}
+                          {translate('text_636bdef6565341dcb9cfb127')}
                         </Button>
                       )}
                     </>

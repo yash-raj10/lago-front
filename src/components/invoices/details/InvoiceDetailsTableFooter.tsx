@@ -7,7 +7,7 @@ import { intlFormatNumber } from '~/core/formats/intlFormatNumber'
 import { deserializeAmount } from '~/core/serializers/serializeAmount'
 import {
   CurrencyEnum,
-  Fee,
+  FeeForInvoiceDetailsTableFooterFragment,
   InvoiceForDetailsTableFooterFragment,
   InvoiceStatusTypeEnum,
   InvoiceTaxStatusTypeEnum,
@@ -16,6 +16,11 @@ import {
 import { useInternationalization } from '~/hooks/core/useInternationalization'
 
 gql`
+  fragment FeeForInvoiceDetailsTableFooter on Fee {
+    id
+    amountCents
+  }
+
   fragment InvoiceForDetailsTableFooter on Invoice {
     couponsAmountCents
     creditNotesAmountCents
@@ -23,7 +28,7 @@ gql`
     subTotalIncludingTaxesAmountCents
     totalAmountCents
     totalDueAmountCents
-    totalPaidAmountCents
+    totalSettledAmountCents
     currency
     invoiceType
     status
@@ -48,7 +53,7 @@ interface InvoiceDetailsTableFooterProps {
   canHaveUnitPrice: boolean
   invoice: InvoiceForDetailsTableFooterFragment
   hasTaxProviderError?: boolean
-  invoiceFees?: Fee[] | null
+  invoiceFees?: FeeForInvoiceDetailsTableFooterFragment[] | null
   hideDiscounts?: boolean
 }
 
@@ -74,7 +79,7 @@ const computeSubtotal = (
       subTotalExcludingTax,
       subTotalIncludingTaxesAmountCents,
       totalAmountCents: subTotalIncludingTaxesAmountCents,
-      totalDueAmountCents: subTotalIncludingTaxesAmountCents - invoice?.totalPaidAmountCents,
+      totalDueAmountCents: subTotalIncludingTaxesAmountCents - invoice?.totalSettledAmountCents,
     }
   }
 
@@ -424,7 +429,7 @@ export const InvoiceDetailsTableFooter = memo(
               {shouldDisplayPlaceholder
                 ? '-'
                 : intlFormatNumber(
-                    deserializeAmount(-invoice?.totalPaidAmountCents || 0, currency),
+                    deserializeAmount(-invoice?.totalSettledAmountCents || 0, currency),
                     {
                       currencyDisplay: 'symbol',
                       currency,

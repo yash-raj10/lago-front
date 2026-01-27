@@ -19,6 +19,7 @@ import { PaymentProviderChip } from '~/components/PaymentProviderChip'
 import { addToast } from '~/core/apolloClient'
 import { buildGoCardlessPaymentUrl, buildStripePaymentUrl } from '~/core/constants/externalUrls'
 import {
+  isInvoicePartiallyPaid,
   payablePaymentStatusMapping,
   paymentStatusMapping,
 } from '~/core/constants/statusInvoiceMapping'
@@ -60,6 +61,7 @@ gql`
     paymentStatus
     number
     totalAmountCents
+    totalDueAmountCents
     issuingDate
     currency
     paymentOverdue
@@ -574,8 +576,8 @@ const PaymentDetails = () => {
                 content: ({
                   paymentStatus,
                   paymentOverdue,
-                  totalAmountCents,
                   totalPaidAmountCents,
+                  totalDueAmountCents,
                   paymentDisputeLostAt,
                   status,
                 }) => {
@@ -590,9 +592,10 @@ const PaymentDetails = () => {
 
                   const isOverdue =
                     paymentOverdue && paymentStatus === InvoicePaymentStatusTypeEnum.Pending
-                  const isPartiallyPaid =
-                    Number(totalPaidAmountCents) > 0 &&
-                    Number(totalAmountCents) - Number(totalPaidAmountCents) > 0
+                  const isPartiallyPaid = isInvoicePartiallyPaid(
+                    totalPaidAmountCents,
+                    totalDueAmountCents,
+                  )
 
                   if (isPartiallyPaid) {
                     content = {
@@ -618,7 +621,7 @@ const PaymentDetails = () => {
                               status,
                               paymentStatus,
                               totalPaidAmountCents,
-                              totalAmountCents,
+                              totalDueAmountCents,
                             }))}
                         endIcon={content.statusEndIcon}
                       />
@@ -639,6 +642,21 @@ const PaymentDetails = () => {
                   <Typography variant="bodyHl" color="grey700">
                     {intlFormatNumber(
                       deserializeAmount(totalAmountCents, currency || CurrencyEnum.Usd),
+                      {
+                        currency: currency || CurrencyEnum.Usd,
+                      },
+                    )}
+                  </Typography>
+                ),
+              },
+              {
+                key: 'totalDueAmountCents',
+                title: translate('text_17374735502775afvcm9pqxk'),
+                textAlign: 'right',
+                content: ({ totalDueAmountCents, currency }) => (
+                  <Typography variant="bodyHl" color="textSecondary" noWrap>
+                    {intlFormatNumber(
+                      deserializeAmount(totalDueAmountCents, currency || CurrencyEnum.Usd),
                       {
                         currency: currency || CurrencyEnum.Usd,
                       },
